@@ -1,0 +1,77 @@
+syntax = "proto3";
+
+package transfer;
+
+// We point this to the internal/protocol directory where the Go code will be generated.
+option go_package = "file-transfer/internal/protocol";
+
+// The main file transfer service
+service FileTransferService {
+  // A client-streaming RPC to upload a file chunk by chunk.
+  rpc UploadFile(stream FileUploadRequest) returns (FileUploadResponse) {}
+
+  // A unary RPC to check the status of a file upload.
+  // This enables resumption.
+  rpc GetUploadStatus(UploadStatusRequest) returns (UploadStatusResponse) {}
+}
+
+// -----------------
+// Upload RPC Messages
+// -----------------
+
+// The first message MUST be FileMetadata.
+// Subsequent messages MUST be Chunks.
+message FileUploadRequest {
+  oneof payload {
+    FileMetadata metadata = 1;
+    Chunk chunk = 2;
+  }
+}
+
+message FileMetadata {
+  string file_id = 1;           // Unique ID (e.g., UUID) for the entire transfer
+  string file_name = 2;         // Original file name
+  int64 total_size = 3;         // Total file size in bytes
+  string file_hash_sha256 = 4;  // SHA256 hash of the complete, original file
+}
+
+message Chunk {
+  bytes data = 1;     // The raw bytes of the chunk
+  int64 offset = 2;   // The byte offset in the file where this chunk begins
+}
+
+message FileUploadResponse {
+  string file_id = 1;
+  UploadStatus status = 2;
+  int64 total_bytes_received = 3;
+}
+
+enum UploadStatus {
+  UNKNOWN = 0;
+  SUCCESS = 1;
+  FAILED = 2;
+  IN_PROGRESS = 3;
+}
+
+// -----------------
+// Status Check RPC Messages
+// -----------------
+
+message UploadStatusRequest {
+  string file_id = 1; // The unique ID of the file
+}
+
+message UploadStatusResponse {
+  string file_id = 1;
+  int64 total_bytes_received = 2;
+
+  // A list of byte ranges that the server is *missing*.
+  // A new upload will have one range: [0, total_size].
+  // A 50% done upload might have [41943040, 104857600].
+  repeated ChunkRange missing_chunks = 3;
+}
+
+message ChunkRange {
+  int64 start_offset = 1;
+  int64 end_offset = 2; // Exclusive end offset
+}
